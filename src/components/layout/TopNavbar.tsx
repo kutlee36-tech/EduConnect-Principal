@@ -36,7 +36,8 @@ export function TopNavbar() {
     setMobileMenuOpen,
     userRole,
     setUserRole,
-    setIsLoggedOut,
+    principalProfile,
+    signOutSupabase,
     learners,
     teachers,
   } = useEduConnect();
@@ -270,10 +271,10 @@ export function TopNavbar() {
               </div>
               <div className="hidden sm:flex flex-col items-start text-left">
                 <span className="text-xs font-semibold leading-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                  Dr. N. Khumalo
+                  {principalProfile?.full_name || "Dr. N. Khumalo"}
                 </span>
                 <span className="text-[11px] leading-tight text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                  {userRole}
+                  {principalProfile?.role || userRole}
                 </span>
               </div>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 hidden sm:block" />
@@ -283,10 +284,10 @@ export function TopNavbar() {
             <DropdownMenuLabel>
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Dr. N. Khumalo
+                  {principalProfile?.full_name || "Dr. N. Khumalo"}
                 </span>
                 <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-                  principal@oakridge.ac.za
+                  {principalProfile?.email || "principal@oakridge.ac.za"}
                 </span>
               </div>
             </DropdownMenuLabel>
@@ -313,7 +314,7 @@ export function TopNavbar() {
               Settings
             </DropdownMenuItem>
             <DropdownMenuItem
-              onClick={() => setIsLoggedOut(true)}
+              onClick={() => void signOutSupabase()}
               className="text-red-600 focus:text-red-600 dark:text-red-400"
             >
               <LogOut className="h-4 w-4" />

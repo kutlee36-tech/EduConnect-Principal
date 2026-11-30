@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CLASSES,
@@ -9,12 +15,22 @@ import {
   SAMPLE_REPORTS,
   SCHOOLS,
 } from "@/src/data/mockData";
+import {
+  createLearnerInSupabase,
+  deleteLearnerInSupabase,
+  fetchLearnersBySchool,
+  getLoggedInPrincipalProfile,
+  importLearnersInSupabase,
+  updateLearnerInSupabase,
+} from "@/src/lib/learnersService";
+import { isSupabaseConfigured, supabase } from "@/src/lib/supabase";
 import type {
   ActivityItem,
   AttendanceStatus,
   Learner,
   NavPage,
   NotificationItem,
+  PrincipalProfile,
   ReportRecord,
   School,
   SchoolClass,
@@ -41,11 +57,26 @@ interface EduConnectContextValue {
   schools: School[];
   selectedSchool: School;
   setSelectedSchoolId: (id: string) => void;
+  principalProfile: PrincipalProfile | null;
+  authChecked: boolean;
+  supabaseConfigured: boolean;
+  signInWithEmail: (
+    email: string,
+    password: string
+  ) => Promise<{ error: string | null }>;
+  signOutSupabase: () => Promise<void>;
   learners: Learner[];
-  addLearner: (learner: Omit<Learner, "id" | "studentNumber">) => void;
-  updateLearner: (id: string, patch: Partial<Learner>) => void;
-  deleteLearner: (id: string) => void;
-  importLearners: (items: Omit<Learner, "id" | "studentNumber">[]) => void;
+  learnersLoading: boolean;
+  learnersError: string | null;
+  refreshLearners: () => Promise<void>;
+  addLearner: (
+    learner: Omit<Learner, "id" | "studentNumber">
+  ) => Promise<void>;
+  updateLearner: (id: string, patch: Partial<Learner>) => Promise<void>;
+  deleteLearner: (id: string) => Promise<void>;
+  importLearners: (
+    items: Omit<Learner, "id" | "studentNumber">[]
+  ) => Promise<void>;
   teachers: Teacher[];
   addTeacher: (teacher: Omit<Teacher, "id">) => void;
   updateTeacher: (id: string, patch: Partial<Teacher>) => void;
@@ -56,13 +87,23 @@ interface EduConnectContextValue {
   notifications: NotificationItem[];
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
-  addNotification: (item: Omit<NotificationItem, "id" | "timestamp" | "read">) => void;
+  addNotification: (
+    item: Omit<NotificationItem, "id" | "timestamp" | "read">
+  ) => void;
   activities: ActivityItem[];
   addActivity: (item: Omit<ActivityItem, "id" | "timestamp">) => void;
   attendanceRecords: Record<string, Record<string, AttendanceStatus>>;
-  saveAttendanceBatch: (key: string, records: Record<string, AttendanceStatus>, label: string) => void;
+  saveAttendanceBatch: (
+    key: string,
+    records: Record<string, AttendanceStatus>,
+    label: string
+  ) => void;
   marksRecords: Record<string, Record<string, number>>;
-  saveMarksBatch: (key: string, marks: Record<string, number>, label: string) => void;
+  saveMarksBatch: (
+    key: string,
+    marks: Record<string, number>,
+    label: string
+  ) => void;
   getReportForLearner: (learnerId: string, term?: string) => ReportRecord;
 }
 
@@ -76,17 +117,37 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggedOut, setIsLoggedOut] = useState(false);
   const [userRole, setUserRole] = useState<UserRole>("Principal");
-  const [selectedSchoolId, setSelectedSchoolId] = useState<string>(SCHOOLS[0].id);
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string>(
+    SCHOOLS[0].id
+  );
 
-  const [learners, setLearners] = useState<Learner[]>(INITIAL_LEARNERS);
+  const [principalProfile, setPrincipalProfile] =
+    useState<PrincipalProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
+
+  const [learners, setLearners] = useState<Learner[]>(
+    isSupabaseConfigured ? [] : INITIAL_LEARNERS
+  );
+  const [learnersLoading, setLearnersLoading] = useState<boolean>(
+    isSupabaseConfigured
+  );
+  const [learnersError, setLearnersError] = useState<string | null>(null);
+
   const [teachers, setTeachers] = useState<Teacher[]>(INITIAL_TEACHERS);
   const [classes, setClasses] = useState<SchoolClass[]>(INITIAL_CLASSES);
   const [subjects, setSubjects] = useState<Subject[]>(INITIAL_SUBJECTS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    INITIAL_NOTIFICATIONS
+  );
+  const [activities, setActivities] =
+    useState<ActivityItem[]>(INITIAL_ACTIVITIES);
 
-  const [attendanceRecords, setAttendanceRecords] = useState<Record<string, Record<string, AttendanceStatus>>>({});
-  const [marksRecords, setMarksRecords] = useState<Record<string, Record<string, number>>>({});
+  const [attendanceRecords, setAttendanceRecords] = useState<
+    Record<string, Record<string, AttendanceStatus>>
+  >({});
+  const [marksRecords, setMarksRecords] = useState<
+    Record<string, Record<string, number>>
+  >({});
 
   useEffect(() => {
     const root = document.documentElement;
@@ -96,6 +157,107 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
       root.classList.remove("dark");
     }
   }, [darkMode]);
+
+  const addActivity = useCallback(
+    (item: Omit<ActivityItem, "id" | "timestamp">) => {
+      setActivities((prev) => [
+        {
+          ...item,
+          id: `act-${Date.now()}`,
+          timestamp: "Just now",
+        },
+        ...prev,
+      ]);
+    },
+    []
+  );
+
+  const refreshLearners = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setLearnersLoading(false);
+      setLearnersError(null);
+      return;
+    }
+
+    setLearnersLoading(true);
+    setLearnersError(null);
+
+    try {
+      const { profile, error: profileError } =
+        await getLoggedInPrincipalProfile();
+
+      if (profileError) {
+        setPrincipalProfile(null);
+        setLearnersError(profileError);
+        setLearners([]);
+        return;
+      }
+
+      if (!profile) {
+        setPrincipalProfile(null);
+        setLearners([]);
+        return;
+      }
+
+      setPrincipalProfile(profile);
+      const rows = await fetchLearnersBySchool(profile.school_id);
+      setLearners(rows);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to load learners from Supabase.";
+      setLearnersError(message);
+    } finally {
+      setLearnersLoading(false);
+      setAuthChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setAuthChecked(true);
+      setLearnersLoading(false);
+      return;
+    }
+
+    void refreshLearners();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(() => {
+      void refreshLearners();
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [refreshLearners]);
+
+  const signInWithEmail = async (email: string, password: string) => {
+    if (!isSupabaseConfigured) {
+      return { error: "Supabase is not configured." };
+    }
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      return { error: error.message };
+    }
+    await refreshLearners();
+    setIsLoggedOut(false);
+    return { error: null };
+  };
+
+  const signOutSupabase = async () => {
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut();
+    }
+    setPrincipalProfile(null);
+    setLearners([]);
+    setIsLoggedOut(true);
+  };
 
   const setActivePage = (page: NavPage) => {
     setActivePageState(page);
@@ -110,12 +272,34 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
   const selectedSchool =
     SCHOOLS.find((s) => s.id === selectedSchoolId) ?? SCHOOLS[0];
 
-  const addLearner = (learner: Omit<Learner, "id" | "studentNumber">) => {
+  const addLearner = async (learner: Omit<Learner, "id" | "studentNumber">) => {
     const nextNum = 1000 + learners.length + 1;
+    const studentNumber = `EC-2026-${nextNum}`;
+
+    if (isSupabaseConfigured) {
+      if (!principalProfile?.school_id) {
+        throw new Error(
+          "Sign in with your principal account to add learners."
+        );
+      }
+      const created = await createLearnerInSupabase(
+        learner,
+        principalProfile.school_id,
+        studentNumber
+      );
+      setLearners((prev) => [created, ...prev]);
+      addActivity({
+        title: `Enrolled learner ${created.name}`,
+        actor: `${created.className} · Guardian: ${created.parentName}`,
+        type: "notification",
+      });
+      return;
+    }
+
     const created: Learner = {
       ...learner,
       id: `lrn-${Date.now()}`,
-      studentNumber: `EC-2026-${nextNum}`,
+      studentNumber,
     };
     setLearners((prev) => [created, ...prev]);
     addActivity({
@@ -125,17 +309,67 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
     });
   };
 
-  const updateLearner = (id: string, patch: Partial<Learner>) => {
+  const updateLearner = async (id: string, patch: Partial<Learner>) => {
+    if (isSupabaseConfigured) {
+      if (!principalProfile?.school_id) {
+        throw new Error(
+          "Sign in with your principal account to update learners."
+        );
+      }
+      const updated = await updateLearnerInSupabase(
+        id,
+        principalProfile.school_id,
+        patch
+      );
+      setLearners((prev) =>
+        prev.map((item) => (item.id === id ? updated : item))
+      );
+      return;
+    }
+
     setLearners((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
     );
   };
 
-  const deleteLearner = (id: string) => {
+  const deleteLearner = async (id: string) => {
+    if (isSupabaseConfigured) {
+      if (!principalProfile?.school_id) {
+        throw new Error(
+          "Sign in with your principal account to delete learners."
+        );
+      }
+      await deleteLearnerInSupabase(id, principalProfile.school_id);
+      setLearners((prev) => prev.filter((item) => item.id !== id));
+      return;
+    }
+
     setLearners((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const importLearners = (items: Omit<Learner, "id" | "studentNumber">[]) => {
+  const importLearners = async (
+    items: Omit<Learner, "id" | "studentNumber">[]
+  ) => {
+    if (isSupabaseConfigured) {
+      if (!principalProfile?.school_id) {
+        throw new Error(
+          "Sign in with your principal account to import learners."
+        );
+      }
+      const created = await importLearnersInSupabase(
+        items,
+        principalProfile.school_id,
+        learners.length + 1200
+      );
+      setLearners((prev) => [...created, ...prev]);
+      addActivity({
+        title: `Imported ${created.length} learners`,
+        actor: "Batch CSV roster import completed",
+        type: "notification",
+      });
+      return;
+    }
+
     const base = learners.length + 1200;
     const created: Learner[] = items.map((item, idx) => ({
       ...item,
@@ -192,17 +426,6 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
     ]);
   };
 
-  const addActivity = (item: Omit<ActivityItem, "id" | "timestamp">) => {
-    setActivities((prev) => [
-      {
-        ...item,
-        id: `act-${Date.now()}`,
-        timestamp: "Just now",
-      },
-      ...prev,
-    ]);
-  };
-
   const saveAttendanceBatch = (
     key: string,
     records: Record<string, AttendanceStatus>,
@@ -252,7 +475,10 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
     if (SAMPLE_REPORTS[learnerId]) {
       return { ...SAMPLE_REPORTS[learnerId], term };
     }
-    const learner = learners.find((l) => l.id === learnerId) ?? learners[0];
+    const learner =
+      learners.find((l) => l.id === learnerId) ??
+      learners[0] ??
+      INITIAL_LEARNERS[0];
     const base = learner.academicAverage;
     return {
       id: `rep-${learner.id}`,
@@ -320,7 +546,15 @@ export function EduConnectProvider({ children }: { children: React.ReactNode }) 
         schools: SCHOOLS,
         selectedSchool,
         setSelectedSchoolId,
+        principalProfile,
+        authChecked,
+        supabaseConfigured: isSupabaseConfigured,
+        signInWithEmail,
+        signOutSupabase,
         learners,
+        learnersLoading,
+        learnersError,
+        refreshLearners,
         addLearner,
         updateLearner,
         deleteLearner,

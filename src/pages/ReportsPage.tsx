@@ -51,6 +51,8 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 
+import { INITIAL_LEARNERS } from "@/src/data/mockData";
+
 const TERMS = ["Term 4 · 2026", "Term 3 · 2026", "Term 2 · 2026", "Term 1 · 2026"];
 
 export function ReportsPage() {
@@ -63,14 +65,18 @@ export function ReportsPage() {
     darkMode,
   } = useEduConnect();
 
+  const availableLearners = learners.length > 0 ? learners : INITIAL_LEARNERS;
+
   const [selectedLearnerId, setSelectedLearnerId] = useState(
-    learners.find((l) => l.name === "Amahle Dlamini")?.id ?? learners[0]?.id
+    availableLearners.find((l) => l.name === "Amahle Dlamini")?.id ??
+      availableLearners[0].id
   );
   const [selectedTerm, setSelectedTerm] = useState(TERMS[0]);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
 
   const learner =
-    learners.find((l) => l.id === selectedLearnerId) ?? learners[0];
+    availableLearners.find((l) => l.id === selectedLearnerId) ??
+    availableLearners[0];
   const report = getReportForLearner(learner.id, selectedTerm);
 
   const handleDownloadPdf = () => {

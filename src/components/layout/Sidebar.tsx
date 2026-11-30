@@ -49,7 +49,7 @@ export function Sidebar() {
     mobileMenuOpen,
     setMobileMenuOpen,
     notifications,
-    setIsLoggedOut,
+    signOutSupabase,
   } = useEduConnect();
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -183,7 +183,7 @@ export function Sidebar() {
 
           <button
             type="button"
-            onClick={() => setIsLoggedOut(true)}
+            onClick={() => void signOutSupabase()}
             title={collapsed ? "Logout" : undefined}
             className={cn(
               "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 transition-colors duration-150 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer whitespace-nowrap",

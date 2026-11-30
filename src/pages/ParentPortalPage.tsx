@@ -45,16 +45,22 @@ import {
 } from "@/src/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
 
+import { INITIAL_LEARNERS } from "@/src/data/mockData";
+
 export function ParentPortalPage() {
   const { learners, notifications, getReportForLearner, darkMode } =
     useEduConnect();
 
+  const availableLearners = learners.length > 0 ? learners : INITIAL_LEARNERS;
+
   const [selectedLearnerId, setSelectedLearnerId] = useState(
-    learners.find((l) => l.name === "Amahle Dlamini")?.id ?? learners[0]?.id
+    availableLearners.find((l) => l.name === "Amahle Dlamini")?.id ??
+      availableLearners[0].id
   );
 
   const selectedLearner =
-    learners.find((l) => l.id === selectedLearnerId) ?? learners[0];
+    availableLearners.find((l) => l.id === selectedLearnerId) ??
+    availableLearners[0];
 
   const report = getReportForLearner(selectedLearner.id, "Term 4 · 2026");
 

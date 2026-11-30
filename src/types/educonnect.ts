@@ -26,8 +26,17 @@ export interface School {
 
 export type LearnerStatus = "Active" | "Inactive" | "At Risk";
 
+export interface PrincipalProfile {
+  id: string;
+  school_id: string;
+  full_name?: string;
+  email?: string;
+  role?: string;
+}
+
 export interface Learner {
   id: string;
+  schoolId?: string;
   name: string;
   studentNumber: string;
   grade: string;
