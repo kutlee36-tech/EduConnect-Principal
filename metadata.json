@@ -1,0 +1,6 @@
+{
+  "name": "EduConnect",
+  "description": "School management and parent communication platform for primary and secondary schools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
